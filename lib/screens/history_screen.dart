@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../services/history_store.dart';
 import '../services/image_exporter.dart';
+import '../widgets/content_width.dart';
+import '../widgets/empty_state.dart';
 import '../widgets/result_view.dart';
 
 class HistoryScreen extends StatefulWidget {
@@ -57,6 +59,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
     try {
       await widget.history.deleteAll();
+      await widget.exporter.clearSharedCopies();
     } on Exception {
       if (mounted) _say(context, 'Some items could not be deleted.');
     }
@@ -91,16 +94,24 @@ class _HistoryScreenState extends State<HistoryScreen> {
       body: SafeArea(
         child: switch (entries) {
           null => const Center(child: CircularProgressIndicator()),
-          [] => Center(
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: Text(
-                _failed
-                    ? 'The history could not be read.'
-                    : 'Nothing here yet. Your results are kept here, only on '
-                          'this phone.',
-                textAlign: TextAlign.center,
-              ),
+          [] when _failed => EmptyState(
+            icon: Icons.error_outline,
+            title: 'The history could not be read',
+            message: 'Your images may still be there.',
+            action: FilledButton.tonal(
+              onPressed: _load,
+              child: const Text('Try again'),
+            ),
+          ),
+          [] => EmptyState(
+            icon: Icons.checkroom,
+            title: 'Nothing here yet',
+            message:
+                'Your results are added here by themselves, only on this '
+                'phone.',
+            action: FilledButton.tonal(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Create an image'),
             ),
           ),
           _ => CustomScrollView(
@@ -160,7 +171,7 @@ class _EntryTile extends StatelessWidget {
             Expanded(
               child: Material(
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(16),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   onTap: onTap,
@@ -225,18 +236,20 @@ class _EntryScreen extends StatelessWidget {
     body: SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(_describe(context, entry)),
-            const SizedBox(height: 8),
-            ResultView(
-              before: FileImage(entry.person),
-              after: FileImage(entry.result),
-              readResult: entry.result.readAsBytes,
-              exporter: exporter,
-            ),
-          ],
+        child: ContentWidth(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(_describe(context, entry)),
+              const SizedBox(height: 8),
+              ResultView(
+                before: FileImage(entry.person),
+                after: FileImage(entry.result),
+                readResult: entry.result.readAsBytes,
+                exporter: exporter,
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -263,6 +276,7 @@ Future<bool> _confirmDelete(
     await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text(title),
         content: Text(message),
         actions: [

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'screens/try_on_screen.dart';
@@ -5,9 +7,11 @@ import 'services/history_store.dart';
 import 'services/image_exporter.dart';
 import 'services/settings_store.dart';
 import 'services/try_on_service.dart';
+import 'theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(const ImageExporter().clearSharedCopies());
   runApp(
     FashChekApp(
       service: TryOnService(),
@@ -35,16 +39,10 @@ class FashChekApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    ThemeData theme(Brightness brightness) => ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF8C2F4B),
-        brightness: brightness,
-      ),
-    );
     return MaterialApp(
       title: 'FashChek',
-      theme: theme(Brightness.light),
-      darkTheme: theme(Brightness.dark),
+      theme: appTheme(Brightness.light),
+      darkTheme: appTheme(Brightness.dark),
       home: TryOnScreen(
         service: service,
         settings: settings,

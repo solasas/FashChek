@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/settings_store.dart';
+import '../widgets/content_width.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.settings});
@@ -84,65 +85,74 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final hasToken = _hasToken;
-    final text = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: hasToken == null
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Text('Hugging Face token', style: text.titleMedium),
-                const SizedBox(height: 8),
-                const Text(
-                  'Optional. Without a token the app uses the Space '
-                  'anonymously, which may allow fewer images. Create one at '
-                  'huggingface.co/settings/tokens and give it the least '
-                  'access possible.',
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Icon(hasToken ? Icons.check_circle : Icons.info_outline),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        hasToken ? 'A token is saved' : 'No token saved',
-                      ),
-                    ),
-                    if (hasToken)
-                      TextButton(
-                        onPressed: _delete,
-                        child: const Text('Delete'),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _controller,
-                  obscureText: true,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _save(),
-                  decoration: InputDecoration(
-                    border: const OutlineInputBorder(),
-                    labelText: hasToken ? 'Replace token' : 'Token',
-                    hintText: 'hf_…',
-                    errorText: _error,
-                    errorMaxLines: 3,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                FilledButton(onPressed: _save, child: const Text('Save token')),
-                const SizedBox(height: 16),
-                Text(
-                  "The token is kept in this device's secure storage and sent "
-                  'only to Hugging Face.',
-                  style: text.bodySmall,
-                ),
-              ],
+          : SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: ContentWidth(child: _content(hasToken)),
+              ),
             ),
+    );
+  }
+
+  Widget _content(bool hasToken) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final secondary = theme.textTheme.bodyMedium?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Hugging Face token', style: theme.textTheme.titleLarge),
+        const SizedBox(height: 8),
+        Text(
+          'Optional. Without a token the app uses the Space anonymously, '
+          'which may allow fewer images.',
+          style: secondary,
+        ),
+        const SizedBox(height: 16),
+        Card(
+          color: hasToken ? colors.secondaryContainer : null,
+          child: ListTile(
+            textColor: hasToken ? colors.onSecondaryContainer : null,
+            iconColor: hasToken ? colors.onSecondaryContainer : null,
+            leading: Icon(hasToken ? Icons.check_circle : Icons.key_off),
+            title: Text(hasToken ? 'A token is saved' : 'No token saved'),
+            trailing: hasToken
+                ? TextButton(onPressed: _delete, child: const Text('Delete'))
+                : null,
+          ),
+        ),
+        const SizedBox(height: 24),
+        TextField(
+          controller: _controller,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          enableIMEPersonalizedLearning: false,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _save(),
+          decoration: InputDecoration(
+            labelText: hasToken ? 'Replace token' : 'Token',
+            hintText: 'hf_…',
+            errorText: _error,
+            errorMaxLines: 3,
+          ),
+        ),
+        const SizedBox(height: 12),
+        FilledButton(onPressed: _save, child: const Text('Save token')),
+        const SizedBox(height: 24),
+        Text(
+          'Create a token at huggingface.co/settings/tokens and give it the '
+          "least access possible. It is kept in this device's secure storage "
+          'and sent only to Hugging Face.',
+          style: secondary,
+        ),
+      ],
     );
   }
 }

@@ -10,7 +10,12 @@ import '../services/history_store.dart';
 import '../services/image_exporter.dart';
 import '../services/photo_cleaner.dart';
 import '../services/settings_store.dart';
+import '../services/temporary_photos.dart';
 import '../services/try_on_service.dart';
+import '../widgets/choice_row.dart';
+import '../widgets/content_width.dart';
+import '../widgets/generate_bar.dart';
+import '../widgets/photo_tile.dart';
 import '../widgets/result_view.dart';
 import 'history_screen.dart';
 import 'settings_screen.dart';
@@ -21,26 +26,16 @@ typedef PickPhoto = Future<Uint8List?> Function(ImageSource source);
 const _maxPhotoSide = 1536.0;
 
 Future<Uint8List?> _pickWithImagePicker(ImageSource source) async {
-  final file = await ImagePicker().pickImage(
-    source: source,
-    maxWidth: _maxPhotoSide,
-    maxHeight: _maxPhotoSide,
-    requestFullMetadata: false, // no photo library permission prompt
-  );
-  return file == null ? null : _takePhoto(file);
-}
-
-/// Cleans a picked photo and deletes the temporary copy image_picker made of
-/// it. The original in the gallery is not affected.
-Future<Uint8List> _takePhoto(XFile copy) async {
   try {
-    return await cleanPhoto(await copy.readAsBytes());
+    final file = await ImagePicker().pickImage(
+      source: source,
+      maxWidth: _maxPhotoSide,
+      maxHeight: _maxPhotoSide,
+      requestFullMetadata: false, // no photo library permission prompt
+    );
+    return file == null ? null : await cleanPhoto(await file.readAsBytes());
   } finally {
-    try {
-      await File(copy.path).delete();
-    } on FileSystemException {
-      // The system clears temporary files by itself later.
-    }
+    await deletePickedCopies();
   }
 }
 
@@ -78,6 +73,8 @@ class TryOnScreen extends StatefulWidget {
 class _TryOnScreenState extends State<TryOnScreen> {
   final _photos = <_Slot, Uint8List>{};
   final _resultKey = GlobalKey();
+  final _scroll = ScrollController();
+  _Slot? _loading; // the photo being prepared
   var _category = GarmentCategory.dress;
   var _photoType = GarmentPhotoType.wornBySomeone;
   var _busy = false;
@@ -95,6 +92,7 @@ class _TryOnScreenState extends State<TryOnScreen> {
   @override
   void dispose() {
     _cancellation?.cancel();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -115,15 +113,30 @@ class _TryOnScreenState extends State<TryOnScreen> {
         offerSettings: offerSettings,
       ),
     );
+    // The message is at the top, which may be out of view on a small phone.
+    if (_scroll.hasClients) {
+      unawaited(
+        _scroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        ),
+      );
+    }
   }
 
   /// Android may close the app while the camera is open. The photo is then
   /// handed over on the next start, without saying which one it was.
   Future<void> _recoverLostPhoto() async {
     try {
-      final file = (await ImagePicker().retrieveLostData()).file;
-      if (file == null) return;
-      final bytes = await _takePhoto(file);
+      final Uint8List bytes;
+      try {
+        final file = (await ImagePicker().retrieveLostData()).file;
+        if (file == null) return;
+        bytes = await cleanPhoto(await file.readAsBytes());
+      } finally {
+        await deletePickedCopies();
+      }
       if (!mounted) return;
       final slot = await showDialog<_Slot>(
         context: context,
@@ -156,25 +169,29 @@ class _TryOnScreenState extends State<TryOnScreen> {
   Future<void> _pick(_Slot slot) async {
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
+      isScrollControlled: true, // as tall as large text needs
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Choose from gallery'),
-              onTap: () => Navigator.pop(context, ImageSource.gallery),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Take a photo'),
-              onTap: () => Navigator.pop(context, ImageSource.camera),
-            ),
-          ],
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Choose from gallery'),
+                onTap: () => Navigator.pop(context, ImageSource.gallery),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('Take a photo'),
+                onTap: () => Navigator.pop(context, ImageSource.camera),
+              ),
+            ],
+          ),
         ),
       ),
     );
-    if (source == null) return;
+    if (source == null || !mounted) return;
+    setState(() => _loading = slot);
     try {
       final bytes = await widget.pickPhoto(source);
       if (bytes != null && mounted) _setPhoto(slot, bytes);
@@ -194,6 +211,8 @@ class _TryOnScreenState extends State<TryOnScreen> {
         retryLabel: 'Choose another photo',
         retry: () => _pick(slot),
       );
+    } finally {
+      if (mounted) setState(() => _loading = null);
     }
   }
 
@@ -325,27 +344,6 @@ class _TryOnScreenState extends State<TryOnScreen> {
     ),
   );
 
-  static String _describeProgress(TryOnProgress progress) {
-    switch (progress.stage) {
-      case TryOnStage.checking:
-        return 'Checking the connection…';
-      case TryOnStage.uploading:
-        return 'Uploading photos…';
-      case TryOnStage.queued:
-        final ahead = progress.ahead ?? 0;
-        if (ahead == 0) return 'Waiting for a free GPU…';
-        final minutes = ((progress.wait?.inSeconds ?? 0) / 60).ceil();
-        return 'In the queue with $ahead ahead of you.'
-            '${minutes > 0 ? ' About $minutes min to go.' : ''}'
-            ' It stops by itself after 5 minutes.';
-      case TryOnStage.generating:
-        return 'Generating. This can take a minute or more, so keep the app '
-            'open.';
-      case TryOnStage.downloading:
-        return 'Downloading the result…';
-    }
-  }
-
   void _showResult() {
     if (!mounted) return;
     final target = _resultKey.currentContext;
@@ -358,13 +356,23 @@ class _TryOnScreenState extends State<TryOnScreen> {
     );
   }
 
+  /// What the user still has to do before generating.
+  String? get _hint {
+    final garment = _category.label.toLowerCase();
+    return switch ((_photos[_Slot.person], _photos[_Slot.garment])) {
+      (null, null) => 'Add a photo of a person and one of the $garment',
+      (null, _) => 'Now add a photo of a person',
+      (_, null) => 'Now add a photo of the $garment',
+      _ => null,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final ready = _photos.length == _Slot.values.length;
     final result = _result;
-    final progress = _progress;
     final problem = _problem;
+    final locked = _busy || _loading != null;
+    final hint = _hint;
 
     return Scaffold(
       appBar: AppBar(
@@ -382,179 +390,166 @@ class _TryOnScreenState extends State<TryOnScreen> {
           ),
         ],
       ),
+      bottomNavigationBar: GenerateBar(
+        hint: hint,
+        progress: _progress,
+        onGenerate: hint == null && !locked ? _generate : null,
+        onCancel: () => _cancellation?.cancel(),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: _PhotoTile(
-                      label: 'Person photo',
-                      icon: Icons.person_outline,
-                      photo: _photos[_Slot.person],
-                      onTap: _busy ? null : () => _pick(_Slot.person),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _PhotoTile(
-                      label: '${_category.label} photo',
-                      icon: Icons.checkroom,
-                      photo: _photos[_Slot.garment],
-                      onTap: _busy ? null : () => _pick(_Slot.garment),
-                    ),
-                  ),
+          controller: _scroll,
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          child: ContentWidth(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (problem != null) ...[
+                  _ProblemCard(problem: problem, onOpenSettings: _openSettings),
+                  const SizedBox(height: 16),
                 ],
-              ),
-              const SizedBox(height: 20),
-              Text('Type of clothing', style: theme.textTheme.titleSmall),
-              const SizedBox(height: 8),
-              SegmentedButton<GarmentCategory>(
-                segments: [
-                  for (final category in GarmentCategory.values)
-                    ButtonSegment(value: category, label: Text(category.label)),
-                ],
-                selected: {_category},
-                onSelectionChanged: _busy
-                    ? null
-                    : (value) => setState(() => _category = value.first),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'What does the ${_category.label.toLowerCase()} photo show?',
-                style: theme.textTheme.titleSmall,
-              ),
-              const SizedBox(height: 8),
-              SegmentedButton<GarmentPhotoType>(
-                segments: [
-                  const ButtonSegment(
-                    value: GarmentPhotoType.wornBySomeone,
-                    label: Text('Worn by someone'),
-                  ),
-                  ButtonSegment(
-                    value: GarmentPhotoType.dressOnly,
-                    label: Text('${_category.label} only'),
-                  ),
-                ],
-                selected: {_photoType},
-                onSelectionChanged: _busy
-                    ? null
-                    : (value) => setState(() => _photoType = value.first),
-              ),
-              const SizedBox(height: 20),
-              FilledButton(
-                onPressed: ready && !_busy ? _generate : null,
-                child: const Text('Generate'),
-              ),
-              if (progress != null) ...[
-                const SizedBox(height: 16),
-                const LinearProgressIndicator(),
-                const SizedBox(height: 8),
-                Text(_describeProgress(progress), textAlign: TextAlign.center),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: () => _cancellation?.cancel(),
-                  child: const Text('Cancel'),
-                ),
-              ],
-              if (problem != null) ...[
-                const SizedBox(height: 16),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    problem.message,
-                    style: problem.isError
-                        ? TextStyle(color: theme.colorScheme.error)
-                        : null,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    OutlinedButton.icon(
-                      onPressed: problem.retry,
-                      icon: const Icon(Icons.refresh),
-                      label: Text(problem.retryLabel),
-                    ),
-                    if (problem.offerSettings)
-                      TextButton(
-                        onPressed: _openSettings,
-                        child: const Text('Open Settings'),
+                    Expanded(
+                      child: _tile(
+                        _Slot.person,
+                        'Person photo',
+                        Icons.person_outline,
+                        locked,
                       ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _tile(
+                        _Slot.garment,
+                        '${_category.label} photo',
+                        Icons.checkroom,
+                        locked,
+                      ),
+                    ),
                   ],
                 ),
-              ],
-              if (result != null) ...[
                 const SizedBox(height: 24),
-                Text(
-                  'Result',
-                  key: _resultKey,
-                  style: theme.textTheme.titleMedium,
+                ChoiceRow<GarmentCategory>(
+                  title: 'Type of clothing',
+                  options: {
+                    for (final category in GarmentCategory.values)
+                      category: category.label,
+                  },
+                  selected: _category,
+                  onChanged: locked
+                      ? null
+                      : (value) => setState(() => _category = value),
                 ),
-                const SizedBox(height: 8),
-                ResultView(
-                  // A new result starts with the slider in the middle again.
-                  key: ObjectKey(result),
-                  before: MemoryImage(_photos[_Slot.person]!),
-                  after: MemoryImage(result),
-                  readResult: () async => result,
-                  exporter: widget.exporter,
+                const SizedBox(height: 20),
+                ChoiceRow<GarmentPhotoType>(
+                  title:
+                      'What does the ${_category.label.toLowerCase()} photo '
+                      'show?',
+                  options: {
+                    GarmentPhotoType.wornBySomeone: 'Worn by someone',
+                    GarmentPhotoType.dressOnly: '${_category.label} only',
+                  },
+                  selected: _photoType,
+                  onChanged: locked
+                      ? null
+                      : (value) => setState(() => _photoType = value),
                 ),
+                if (result != null) ...[
+                  const SizedBox(height: 28),
+                  Text(
+                    'Result',
+                    key: _resultKey,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 12),
+                  ResultView(
+                    // A new result starts with the slider in the middle again.
+                    key: ObjectKey(result),
+                    before: MemoryImage(_photos[_Slot.person]!),
+                    after: MemoryImage(result),
+                    readResult: () async => result,
+                    exporter: widget.exporter,
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
   }
+
+  Widget _tile(_Slot slot, String label, IconData icon, bool locked) =>
+      PhotoTile(
+        label: label,
+        icon: icon,
+        photo: _photos[slot],
+        loading: _loading == slot,
+        onTap: locked ? null : () => _pick(slot),
+      );
 }
 
-class _PhotoTile extends StatelessWidget {
-  const _PhotoTile({
-    required this.label,
-    required this.icon,
-    required this.photo,
-    required this.onTap,
-  });
+class _ProblemCard extends StatelessWidget {
+  const _ProblemCard({required this.problem, required this.onOpenSettings});
 
-  final String label;
-  final IconData icon;
-  final Uint8List? photo;
-  final VoidCallback? onTap;
+  final _Problem problem;
+  final VoidCallback onOpenSettings;
 
   @override
   Widget build(BuildContext context) {
-    final photo = this.photo;
     final colors = Theme.of(context).colorScheme;
-    return Column(
-      children: [
-        AspectRatio(
-          aspectRatio: 3 / 4,
-          child: Material(
-            color: colors.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12),
-            clipBehavior: Clip.antiAlias,
-            child: Semantics(
-              button: true,
-              label: photo == null ? 'Add $label' : 'Change $label',
-              excludeSemantics: true,
-              onTap: onTap,
-              child: InkWell(
-                onTap: onTap,
-                child: photo == null
-                    ? Icon(icon, size: 48, color: colors.onSurfaceVariant)
-                    : Ink.image(image: MemoryImage(photo), fit: BoxFit.contain),
-              ),
+    final (background, foreground) = problem.isError
+        ? (colors.errorContainer, colors.onErrorContainer)
+        : (colors.secondaryContainer, colors.onSecondaryContainer);
+    return Card(
+      color: background,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  problem.isError ? Icons.error_outline : Icons.info_outline,
+                  color: foreground,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      problem.message,
+                      style: TextStyle(color: foreground),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
+            const SizedBox(height: 4),
+            Wrap(
+              alignment: WrapAlignment.end,
+              children: [
+                if (problem.offerSettings)
+                  TextButton(
+                    onPressed: onOpenSettings,
+                    style: TextButton.styleFrom(foregroundColor: foreground),
+                    child: const Text('Open Settings'),
+                  ),
+                TextButton.icon(
+                  onPressed: problem.retry,
+                  style: TextButton.styleFrom(foregroundColor: foreground),
+                  icon: const Icon(Icons.refresh),
+                  label: Text(problem.retryLabel),
+                ),
+              ],
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
-        Text(label),
-      ],
+      ),
     );
   }
 }
