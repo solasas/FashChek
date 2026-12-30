@@ -1,7 +1,9 @@
+import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' show Rect;
 
 import 'package:gal/gal.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'photo_cleaner.dart';
@@ -37,13 +39,34 @@ class ImageExporter {
   /// [origin] is where the share sheet points to on an iPad.
   Future<void> share(Uint8List image, {Rect? origin}) async {
     final png = await cleanPhoto(image);
+    await clearSharedCopies();
+    final folder = await Directory(
+      '${(await getTemporaryDirectory()).path}/$_ownFolder',
+    ).create(recursive: true);
+    final file = await File('${folder.path}/${_name()}.png').writeAsBytes(png);
     await SharePlus.instance.share(
       ShareParams(
-        files: [XFile.fromData(png, mimeType: 'image/png')],
-        fileNameOverrides: ['${_name()}.png'],
+        files: [XFile(file.path, mimeType: 'image/png')],
         sharePositionOrigin: origin,
       ),
     );
+  }
+
+  static const _ownFolder = 'shared';
+  static const _pluginFolder = 'share_plus'; // its own copy, on Android
+
+  /// Deletes the temporary copies made for sharing. They have to outlive
+  /// [share], because the receiving app may still be reading them.
+  Future<void> clearSharedCopies() async {
+    try {
+      final parent = await getTemporaryDirectory();
+      for (final name in const [_ownFolder, _pluginFolder]) {
+        final folder = Directory('${parent.path}/$name');
+        if (await folder.exists()) await folder.delete(recursive: true);
+      }
+    } on Exception {
+      // The system clears temporary files by itself later.
+    }
   }
 
   static String _name() => 'fashchek-${DateTime.now().millisecondsSinceEpoch}';

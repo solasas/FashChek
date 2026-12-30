@@ -27,11 +27,11 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Take a photo of a person or a dress for the try-on.</string>
+	<string>Take a photo of a person or a piece of clothing for the try-on.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save your try-on results to your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Choose a photo of a person or a dress for the try-on.</string>
+	<string>Choose a photo of a person or a piece of clothing for the try-on.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

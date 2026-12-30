@@ -53,6 +53,7 @@ class FakeExporter implements ImageExporter {
   final saved = <Uint8List>[];
   final shared = <Uint8List>[];
   Rect? origin;
+  int clears = 0;
   Exception? failure;
 
   @override
@@ -60,6 +61,9 @@ class FakeExporter implements ImageExporter {
     if (failure case final failure?) throw failure;
     saved.add(image);
   }
+
+  @override
+  Future<void> clearSharedCopies() async => clears++;
 
   @override
   Future<void> share(Uint8List image, {Rect? origin}) async {

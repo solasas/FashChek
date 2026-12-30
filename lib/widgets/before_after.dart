@@ -42,7 +42,7 @@ class _BeforeAfterState extends State<BeforeAfter> {
           onHorizontalDragStart: (d) => _set(d.localPosition.dx / width),
           onHorizontalDragUpdate: (d) => _set(d.localPosition.dx / width),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(16),
             child: Stack(
               children: [
                 Image(
@@ -50,6 +50,7 @@ class _BeforeAfterState extends State<BeforeAfter> {
                   width: width,
                   fit: BoxFit.fitWidth,
                   gaplessPlayback: true,
+                  frameBuilder: _untilLoaded,
                   errorBuilder: _unreadable,
                 ),
                 Positioned.fill(
@@ -81,6 +82,28 @@ class _BeforeAfterState extends State<BeforeAfter> {
       );
     },
   );
+
+  /// Holds the place of the image until it is decoded.
+  static Widget _untilLoaded(
+    BuildContext context,
+    Widget image,
+    int? frame,
+    bool wasLoaded,
+  ) {
+    if (wasLoaded || frame != null) return image;
+    final colors = Theme.of(context).colorScheme;
+    return AspectRatio(
+      aspectRatio: 3 / 4,
+      child: ColoredBox(
+        color: colors.surfaceContainerHigh,
+        child: Icon(
+          Icons.image_outlined,
+          size: 48,
+          color: colors.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
 
   static Widget _unreadable(BuildContext _, Object _, StackTrace? _) =>
       const Center(child: Icon(Icons.broken_image_outlined));

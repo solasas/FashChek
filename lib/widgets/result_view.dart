@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../services/image_exporter.dart';
 import 'before_after.dart';
 
+enum _Export { save, share }
+
 /// A result with its before/after slider, "Save" and "Share".
 class ResultView extends StatefulWidget {
   const ResultView({
@@ -28,13 +30,14 @@ class ResultView extends StatefulWidget {
 
 class _ResultViewState extends State<ResultView> {
   final _shareKey = GlobalKey();
-  var _busy = false;
+  _Export? _running;
 
   Future<void> _export(
+    _Export kind,
     Future<void> Function(Uint8List image) action, {
     String? done,
   }) async {
-    setState(() => _busy = true);
+    setState(() => _running = kind);
     String? message;
     try {
       await action(await widget.readResult());
@@ -45,7 +48,7 @@ class _ResultViewState extends State<ResultView> {
       message = 'That did not work. Try again.';
     }
     if (!mounted) return;
-    setState(() => _busy = false);
+    setState(() => _running = null);
     if (message != null) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -53,16 +56,29 @@ class _ResultViewState extends State<ResultView> {
     }
   }
 
-  Future<void> _save() =>
-      _export(widget.exporter.saveToGallery, done: 'Saved to your gallery');
+  Future<void> _save() => _export(
+    _Export.save,
+    widget.exporter.saveToGallery,
+    done: 'Saved to your gallery',
+  );
 
   Future<void> _share() {
     final box = _shareKey.currentContext?.findRenderObject() as RenderBox?;
     final origin = box == null
         ? null
         : box.localToGlobal(Offset.zero) & box.size;
-    return _export((image) => widget.exporter.share(image, origin: origin));
+    return _export(
+      _Export.share,
+      (image) => widget.exporter.share(image, origin: origin),
+    );
   }
+
+  Widget _icon(_Export kind, IconData icon) => _running == kind
+      ? const SizedBox.square(
+          dimension: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        )
+      : Icon(icon);
 
   @override
   Widget build(BuildContext context) => Column(
@@ -72,15 +88,17 @@ class _ResultViewState extends State<ResultView> {
       const SizedBox(height: 8),
       Text(
         'AI-generated. The real fit may differ.',
-        style: Theme.of(context).textTheme.bodySmall,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
       ),
       const SizedBox(height: 12),
       Row(
         children: [
           Expanded(
             child: OutlinedButton.icon(
-              onPressed: _busy ? null : _save,
-              icon: const Icon(Icons.download),
+              onPressed: _running != null ? null : _save,
+              icon: _icon(_Export.save, Icons.download),
               label: const Text('Save'),
             ),
           ),
@@ -88,8 +106,8 @@ class _ResultViewState extends State<ResultView> {
           Expanded(
             child: OutlinedButton.icon(
               key: _shareKey,
-              onPressed: _busy ? null : _share,
-              icon: const Icon(Icons.share_outlined),
+              onPressed: _running != null ? null : _share,
+              icon: _icon(_Export.share, Icons.share_outlined),
               label: const Text('Share'),
             ),
           ),

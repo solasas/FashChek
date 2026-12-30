@@ -83,6 +83,7 @@ void main() {
     await tap(tester, find.widgetWithText(FilledButton, 'Delete all'));
     expect(history.entries, isEmpty);
     expect(find.textContaining('Nothing here yet'), findsOneWidget);
+    expect(exporter.clears, 1); // shared copies are gone too
   });
 
   group('result', () {
