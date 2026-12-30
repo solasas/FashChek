@@ -4,19 +4,24 @@
 
 # FashChek
 
-See how clothes look on you: pick a photo of a person and one of a top, bottoms
+See how clothes look on you. Pick a photo of a person and one of a top, bottoms
 or a dress, and the app creates an image of the person wearing it.
 
-## Getting Started
+Built with Flutter for Android and iOS.
 
-This project is a starting point for a Flutter application.
+## Run it
 
-A few resources to get you started if this is your first Flutter project:
+```
+flutter pub get
+flutter run
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+To build an Android APK: `flutter build apk --release`
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Good to know
+
+- Images are created by the public Hugging Face Space
+  [fashn-ai/fashn-vton-1.5](https://huggingface.co/spaces/fashn-ai/fashn-vton-1.5).
+  Your photos are uploaded there, and the app asks before the first upload.
+- Free use is limited. You can add your own Hugging Face token in Settings.
+- Your history is stored only on your phone.
