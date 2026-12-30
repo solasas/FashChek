@@ -1,6 +1,11 @@
-# fashchek
+<p align="center">
+  <img src="docs/logo.svg" width="160" alt="FashChek logo: a person wearing a dress on a phone screen">
+</p>
 
-A new Flutter project.
+# FashChek
+
+See how clothes look on you: pick a photo of a person and one of a top, bottoms
+or a dress, and the app creates an image of the person wearing it.
 
 ## Getting Started
 
@@ -15,4 +20,3 @@ A few resources to get you started if this is your first Flutter project:
 For help getting started with Flutter development, view the
 [online documentation](https://docs.flutter.dev/), which offers tutorials,
 samples, guidance on mobile development, and a full API reference.
-# FashChek
